@@ -1,0 +1,158 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>S3 Presigned URL Private File Demo</title>
+    <style>
+      body {
+        font-family: system-ui, -apple-system, sans-serif;
+        max-width: 720px;
+        margin: 40px auto;
+        padding: 0 16px;
+        line-height: 1.5;
+      }
+      .card {
+        border: 1px solid #d0d7de;
+        border-radius: 8px;
+        padding: 20px;
+        margin-bottom: 24px;
+      }
+      button {
+        padding: 8px 14px;
+        cursor: pointer;
+        border-radius: 6px;
+        border: 1px solid #1f2328;
+        background: #1f2328;
+        color: #fff;
+      }
+      button.secondary {
+        background: #fff;
+        color: #1f2328;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      #status {
+        margin-top: 12px;
+        font-size: 0.95rem;
+        white-space: pre-wrap;
+      }
+      ul {
+        list-style: none;
+        padding: 0;
+      }
+      li {
+        border-bottom: 1px solid #eee;
+        padding: 12px 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+      }
+      code {
+        background: #f6f8fa;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-size: 0.85rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>S3 Presigned URL Upload &amp; Download</h1>
+    <p>Uploads go directly from your browser to a private S3 bucket using a short-lived presigned URL.</p>
+
+    <div class="card">
+      <h2>Upload a File (Max 10 MB: JPG, PNG, WebP, PDF, TXT)</h2>
+      <form id="upload-form">
+        <input id="file-input" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain" />
+        <button id="upload-btn" type="submit">Upload to S3</button>
+      </form>
+      <div id="status"></div>
+    </div>
+
+    <div class="card">
+      <h2>Uploaded Private Files</h2>
+      <ul id="file-list">
+        <li>No files uploaded yet in this session.</li>
+      </ul>
+    </div>
+
+    <script type="module">
+      import {
+        uploadPrivateFileToS3,
+        fetchUploadedFiles,
+        getPrivateDownloadUrl,
+      } from "./uploadToS3.js";
+
+      const form = document.getElementById("upload-form");
+      const fileInput = document.getElementById("file-input");
+      const uploadBtn = document.getElementById("upload-btn");
+      const statusEl = document.getElementById("status");
+      const fileListEl = document.getElementById("file-list");
+
+      async function renderFiles() {
+        const files = await fetchUploadedFiles();
+        if (!files.length) {
+          fileListEl.innerHTML = "<li>No files uploaded yet in this session.</li>";
+          return;
+        }
+
+        fileListEl.innerHTML = "";
+        for (const item of files) {
+          const li = document.createElement("li");
+
+          const info = document.createElement("div");
+          info.innerHTML = `<strong>${item.fileName}</strong><br /><code>${item.key}</code>`;
+
+          const dlBtn = document.createElement("button");
+          dlBtn.className = "secondary";
+          dlBtn.textContent = "Get Private Link";
+          dlBtn.addEventListener("click", async () => {
+            dlBtn.disabled = true;
+            try {
+              const url = await getPrivateDownloadUrl(item.key);
+              window.open(url, "_blank", "noopener,noreferrer");
+            } catch (err) {
+              statusEl.textContent = `Download error: ${err.message}`;
+            } finally {
+              dlBtn.disabled = false;
+            }
+          });
+
+          li.appendChild(info);
+          li.appendChild(dlBtn);
+          fileListEl.appendChild(li);
+        }
+      }
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const file = fileInput.files && fileInput.files[0];
+        if (!file) {
+          statusEl.textContent = "Please choose a file first.";
+          return;
+        }
+
+        uploadBtn.disabled = true;
+        statusEl.textContent = "Requesting presigned URL and uploading to S3...";
+
+        try {
+          const record = await uploadPrivateFileToS3(file);
+          statusEl.textContent = `Uploaded successfully.\nS3 Key: ${record.key}`;
+          fileInput.value = "";
+          await renderFiles();
+        } catch (err) {
+          statusEl.textContent = `Error: ${err.message}`;
+        } finally {
+          uploadBtn.disabled = false;
+        }
+      });
+
+      renderFiles().catch((err) => {
+        statusEl.textContent = `Failed to load files: ${err.message}`;
+      });
+    </script>
+  </body>
+</html>
